@@ -325,7 +325,10 @@ func UnpackHandshakeV10(packet []byte) (*HandshakeV10, error) {
 		return nil, err
 	}
 
-	// Get AuthnPluginDataPart2
+	// Get AuthnPluginDataPart2.
+	// authPluginDataLength == 8 leaves numBytes at 0. That passes the clamp
+	// (only < 0 or > 13 is rewritten) and salt2[numBytes-1] panics. There is
+	// no part-2 scramble to read; the salt is the 8-byte part 1.
 	var numBytes int
 	if serverCapabilities&ClientSecureConnection != 0 {
 		numBytes = int(authPluginDataLength) - 8
@@ -333,16 +336,18 @@ func UnpackHandshakeV10(packet []byte) (*HandshakeV10, error) {
 			numBytes = 13
 		}
 
-		salt2 := make([]byte, numBytes)
-		if _, err := r.Read(salt2); err != nil {
-			return nil, err
-		}
+		if numBytes > 0 {
+			salt2 := make([]byte, numBytes)
+			if _, err := r.Read(salt2); err != nil {
+				return nil, err
+			}
 
-		// the last byte has to be 0, and is not part of the data
-		if salt2[numBytes-1] != 0 {
-			return nil, errors.New("Malformed packet")
+			// the last byte has to be 0, and is not part of the data
+			if salt2[numBytes-1] != 0 {
+				return nil, errors.New("Malformed packet")
+			}
+			salt = append(salt, salt2[:numBytes-1]...)
 		}
-		salt = append(salt, salt2[:numBytes-1]...)
 	}
 
 	var authPlugin string
